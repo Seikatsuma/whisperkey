@@ -1626,6 +1626,9 @@ def _blind_strike(app: str) -> tuple:
 # ломает ни JS, ни AppleScript-строку.
 _JS_BROWSERS = ("brave", "chrome", "chromium", "edge", "vivaldi", "opera", "arc")
 _js_off: set = set()            # приложения, где Apple Events JS выключен
+# Последний доказанно сработавший транспорт по приложению —
+# следующая вставка пробует его первым (проверка и лестница остаются).
+_insert_last_good = {}
 _js_flag_notified: set = set()  # по которым уже показали пользователю инструкцию
 
 def _is_browser(app: str) -> bool:
@@ -2093,6 +2096,16 @@ def direct_insert(text: str) -> float:
                         strikes = ([("menu", _m), ("paste", _send_paste_keystroke)]
                                    if menu_first else
                                    [("paste", _send_paste_keystroke), ("menu", _m)])
+                        last_good = _insert_last_good.get(focus_hint)
+                        if last_good and last_good in [n for n, _ in strikes] \
+                                and strikes[0][0] != last_good:
+                            # Прошлая вставка в это приложение дошла через
+                            # last_good — его первым: минус опрос неудачного
+                            # транспорта (~1.2 с) на каждой диктовке (01.12).
+                            strikes = ([(last_good, dict(strikes)[last_good])]
+                                       + [s for s in strikes
+                                          if s[0] != last_good])
+                            _tlog(f"  → вставка: сначала {last_good} (прошлый успех)")
                         last_poll = None
                         refused = []
                         for sname, sfn in strikes:
@@ -2169,6 +2182,7 @@ def direct_insert(text: str) -> float:
 
         dt = time.time() - t_ins0
         if verdict is True:
+            _insert_last_good[focus_hint] = via
             print(f"[insert success] '{text[:30]}...' ({via}, {dt:.2f}с)")
             if RESTORE_CLIPBOARD and clipboard_touched:
                 _restore_clipboard_async(old_clipboard, text_bytes)
