@@ -2143,7 +2143,23 @@ def direct_insert(text: str) -> float:
                     # внутри того же osascript. Без опроса и добивок: пара
                     # слепых ударов — механизм дубля, а лишние вызовы — это
                     # жалоба «долго жду вставки» (Егор 19.10.26).
-                    if _put_clipboard(text_bytes):
+                    # Исключение — приложения, уже помеченные как глотающие
+                    # вставку (AX-запись/JS): для Chromium/Electron-полей слепой
+                    # Cmd+V молча теряется, а меню может оказаться выключенным —
+                    # оба рапортуют «sent» ни во что не вставив (живая дыра:
+                    # чат YouGile, 07.12). Unicode-набор идёт как реальная
+                    # клавиатура — Chromium принимает его всегда.
+                    _bkey = (app or "").lower()
+                    if _bkey in _ax_swallowed_apps or _bkey in _js_off:
+                        try:
+                            kb.type(text)
+                            sent, via = True, "type"
+                            print("[insert] поле глотает вставку — "
+                                  "посимвольный набор (без буфера)")
+                        except Exception as e:
+                            reason = (f"посимвольный ввод не прошёл "
+                                      f"({type(e).__name__})")
+                    elif _put_clipboard(text_bytes):
                         clipboard_touched = True
                         via, err = _blind_strike(app)
                         if via:
