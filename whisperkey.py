@@ -707,6 +707,32 @@ def start_audio_stream(raise_on_error: bool = False):
                 print(f"[audio] Микрофон не открылся ({type(e).__name__}), повтор {attempt + 2} из 3")
                 time.sleep(0.25 * (attempt + 1))
 
+    # -9986/-10851 — не транзиент: AUHAL держит снимок устройства, которое уже
+    # исчезло или сменило формат (отключились наушники, сменилось устройство
+    # по умолчанию). Быстрые повторы бьют о тот же протухший снимок — живой
+    # лог 09.12: микрофон не открывался совсем, каждый ретрай падал мгновенно
+    # тем же -10851. Лечится реинициализацией PortAudio: перечитывает список
+    # устройств и форматы заново.
+    try:
+        sd._terminate()
+        sd._initialize()
+        print("[audio] PortAudio реинициализирован — пробую микрофон заново")
+    except Exception:
+        pass
+    for attempt in range(3):
+        try:
+            audio_stream = sd.InputStream(
+                samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                latency='low', blocksize=512, callback=audio_callback
+            )
+            audio_stream.start()
+            print("[audio] Микрофон поднялся после реинициализации PortAudio")
+            return True
+        except Exception as e:
+            last_error = e
+            audio_stream = None
+            time.sleep(0.4 * (attempt + 1))
+
     print(f"[audio start error] {last_error}")
     notify("WhisperKey — микрофон недоступен", str(last_error)[:120])
     if raise_on_error:
